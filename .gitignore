@@ -1,0 +1,8 @@
+/build/
+/doaxvv-fix-beta-*/
+/doaxvv-fix-beta-*.zip
+*.exe
+*.dll
+*.log
+/config.ini
+.DS_Store

@@ -1,0 +1,85 @@
+name: Build and release beta
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: beta-build-${{ github.ref }}
+  queue: max
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Choose next beta version
+        id: version
+        run: |
+          next="$(git tag --list 'beta-0.*' | awk '/^beta-0\.[0-9]+$/ { n = substr($0, 8) + 0; if (n > max) max = n } END { printf "%.0f", max + 1 }')"
+          echo "version=0.$next" >> "$GITHUB_OUTPUT"
+          echo "tag=beta-0.$next" >> "$GITHUB_OUTPUT"
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-mingw-w64-x86-64 make zip
+
+      - name: Compile Windows launcher
+        run: make
+
+      - name: Package beta
+        env:
+          BETA_TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          mkdir -p "doaxvv-fix-$BETA_TAG/build" "doaxvv-fix-$BETA_TAG/src"
+          cp build/doaxvv-fix.exe "doaxvv-fix-$BETA_TAG/build/"
+          cp src/doaxvv-fix.c "doaxvv-fix-$BETA_TAG/src/"
+          cp README.md Makefile setup.sh uninstall.sh launch.bat "doaxvv-fix-$BETA_TAG/"
+          zip -qr "doaxvv-fix-$BETA_TAG.zip" "doaxvv-fix-$BETA_TAG"
+
+      - name: Upload beta artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: doaxvv-fix-beta
+          path: doaxvv-fix-${{ steps.version.outputs.tag }}.zip
+          if-no-files-found: error
+
+  release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: doaxvv-fix-beta
+
+      - name: Publish beta prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BETA_TAG: ${{ needs.build.outputs.tag }}
+          BETA_VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          gh api --method POST "repos/$GH_REPO/git/refs" \
+            -f "ref=refs/tags/$BETA_TAG" -f "sha=$GITHUB_SHA" > /dev/null
+          gh release create "$BETA_TAG" "doaxvv-fix-$BETA_TAG.zip" \
+            --verify-tag \
+            --title "Release beta $BETA_VERSION" \
+            --prerelease \
+            --notes "Experimental Sikarugir launcher fix. See README.md in the download for setup and limitations."
