@@ -1,5 +1,7 @@
 # DOAXVV running on MacOS (w/ Sikarugir wrappers) - Experimental memory fix
 
+[![Build and release beta](https://github.com/treefiddyTL/doaxvv-on-macos/actions/workflows/release.yml/badge.svg)](https://github.com/treefiddyTL/doaxvv-on-macos/actions/workflows/release.yml)
+
 This is an experimental fix for the Johren version of DOAX Venus Vacation (the gacha - not to be confused with PRISM) in a
 64-bit Sikarugir Wine wrapper (this will probably work in whisky or CrossOver). It was developed against game build (8.3.9 - happy xmas!) and has not yet been tested with other builds as the game updates weekly. This does not modify the game's binaries.
 
