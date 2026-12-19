@@ -27,12 +27,11 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Choose next beta version
+      - name: Select reusable beta tag
         id: version
         run: |
-          next="$(git tag --list 'beta-0.*' | awk '/^beta-0\.[0-9]+$/ { n = substr($0, 8) + 0; if (n > max) max = n } END { printf "%.0f", max + 1 }')"
-          echo "version=0.$next" >> "$GITHUB_OUTPUT"
-          echo "tag=beta-0.$next" >> "$GITHUB_OUTPUT"
+          echo "version=0.2" >> "$GITHUB_OUTPUT"
+          echo "tag=beta-0.2" >> "$GITHUB_OUTPUT"
 
       - name: Install build tools
         run: |
@@ -58,20 +57,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          BETA_TAG: ${{ steps.version.outputs.tag }}
         run: |
-          latest_tag="$(gh release list --limit 100 --json tagName,isPrerelease \
-            --jq '[.[] | select(.isPrerelease and (.tagName | test("^beta-0\\.[0-9]+$")))] | first | .tagName // empty')"
-
-          if [[ -z "$latest_tag" ]]; then
-            echo "No previous beta release; publishing the first binary."
-            echo "changed=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          previous_zip="doaxvv-fix-$latest_tag.zip"
-          gh release download "$latest_tag" --pattern "$previous_zip" --dir previous-release
+          previous_zip="doaxvv-fix-$BETA_TAG.zip"
+          gh release download "$BETA_TAG" --pattern "$previous_zip" --dir previous-release
           unzip -p "previous-release/$previous_zip" \
-            "doaxvv-fix-$latest_tag/build/doaxvv-fix.exe" > previous-doaxvv-fix.exe
+            "doaxvv-fix-$BETA_TAG/build/doaxvv-fix.exe" > previous-doaxvv-fix.exe
 
           comparison="$(python3 - build/doaxvv-fix.exe previous-doaxvv-fix.exe <<'PY'
           import struct
@@ -124,17 +115,17 @@ jobs:
         with:
           name: doaxvv-fix-beta
 
-      - name: Publish beta prerelease
+      - name: Update beta prerelease
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           BETA_TAG: ${{ needs.build.outputs.tag }}
           BETA_VERSION: ${{ needs.build.outputs.version }}
         run: |
-          gh api --method POST "repos/$GH_REPO/git/refs" \
-            -f "ref=refs/tags/$BETA_TAG" -f "sha=$GITHUB_SHA" > /dev/null
-          gh release create "$BETA_TAG" "doaxvv-fix-$BETA_TAG.zip" \
-            --verify-tag \
+          gh api --method PATCH "repos/$GH_REPO/git/refs/tags/$BETA_TAG" \
+            -f "sha=$GITHUB_SHA" -F "force=true" > /dev/null
+          gh release upload "$BETA_TAG" "doaxvv-fix-$BETA_TAG.zip" --clobber
+          gh release edit "$BETA_TAG" \
             --title "Release beta $BETA_VERSION" \
             --prerelease \
             --notes "Experimental Sikarugir launcher fix. See README.md in the download for setup and limitations."
