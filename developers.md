@@ -152,3 +152,17 @@ The game launcher or an update might remove the file.
   sharing them. Avoid unrestricted Wine virtual-memory traces: one such trace
   during this investigation grew to multiple gigabytes and crashed the pc.
 
+## Creating a release
+
+After the workflow change is on `main`, push a new tag on the commit to release:
+
+```sh
+git tag -a beta-0.2 -m "Beta 0.2"
+git push origin beta-0.2
+```
+
+The workflow builds and publishes each new `beta-*` tag as a prerelease.
+Use a `release-*` tag, such as `release-1.0`, for a stable release. Pushes to
+`main` and pull requests build snapshot artifacts but do not publish releases.
+Do not move or reuse release tags; create a new tag for each release.
+

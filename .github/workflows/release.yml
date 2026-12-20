@@ -1,9 +1,12 @@
-name: Build and release beta
+name: Build and release
 
 on:
   push:
     branches:
       - main
+    tags:
+      - 'beta-*'
+      - 'release-*'
   pull_request:
   workflow_dispatch:
 
@@ -11,27 +14,28 @@ permissions:
   contents: read
 
 concurrency:
-  group: beta-build-${{ github.ref }}
+  group: build-${{ github.ref }}
   queue: max
 
 jobs:
   build:
     runs-on: ubuntu-24.04
     outputs:
-      tag: ${{ steps.version.outputs.tag }}
-      version: ${{ steps.version.outputs.version }}
-      binary_changed: ${{ steps.binary.outputs.changed }}
+      package_tag: ${{ steps.package-tag.outputs.tag }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Select reusable beta tag
-        id: version
+      - name: Select package label
+        id: package-tag
         run: |
-          echo "version=0.1" >> "$GITHUB_OUTPUT"
-          echo "tag=beta-0.1" >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            echo "tag=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=snapshot-${GITHUB_SHA:0:7}" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Install build tools
         run: |
@@ -41,72 +45,26 @@ jobs:
       - name: Compile Windows launcher
         run: make
 
-      - name: Package beta
+      - name: Package build
         env:
-          BETA_TAG: ${{ steps.version.outputs.tag }}
+          PACKAGE_TAG: ${{ steps.package-tag.outputs.tag }}
         run: |
-          mkdir -p "doaxvv-fix-$BETA_TAG/build" "doaxvv-fix-$BETA_TAG/src"
-          cp build/doaxvv-fix.exe "doaxvv-fix-$BETA_TAG/build/"
-          printf 'address=\n' > "doaxvv-fix-$BETA_TAG/build/config.ini"
-          cp src/doaxvv-fix.c "doaxvv-fix-$BETA_TAG/src/"
-          cp README.md Makefile setup.sh uninstall.sh launch.bat "doaxvv-fix-$BETA_TAG/"
-          zip -qr "doaxvv-fix-$BETA_TAG.zip" "doaxvv-fix-$BETA_TAG"
+          mkdir -p "doaxvv-fix-$PACKAGE_TAG/build" "doaxvv-fix-$PACKAGE_TAG/src"
+          cp build/doaxvv-fix.exe "doaxvv-fix-$PACKAGE_TAG/build/"
+          printf 'address=\n' > "doaxvv-fix-$PACKAGE_TAG/build/config.ini"
+          cp src/doaxvv-fix.c "doaxvv-fix-$PACKAGE_TAG/src/"
+          cp README.md Makefile setup.sh uninstall.sh launch.bat "doaxvv-fix-$PACKAGE_TAG/"
+          zip -qr "doaxvv-fix-$PACKAGE_TAG.zip" "doaxvv-fix-$PACKAGE_TAG"
 
-      - name: Check whether executable changed
-        id: binary
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          BETA_TAG: ${{ steps.version.outputs.tag }}
-        run: |
-          previous_zip="doaxvv-fix-$BETA_TAG.zip"
-          gh release download "$BETA_TAG" --pattern "$previous_zip" --dir previous-release
-          unzip -p "previous-release/$previous_zip" \
-            "doaxvv-fix-$BETA_TAG/build/doaxvv-fix.exe" > previous-doaxvv-fix.exe
-
-          comparison="$(python3 - build/doaxvv-fix.exe previous-doaxvv-fix.exe <<'PY'
-          import struct
-          import sys
-          from pathlib import Path
-
-          def normalized_pe(path):
-              data = bytearray(Path(path).read_bytes())
-              if len(data) < 0x40 or data[:2] != b"MZ":
-                  raise SystemExit(f"{path} is not a PE executable")
-              pe_offset = struct.unpack_from("<I", data, 0x3C)[0]
-              if pe_offset + 24 > len(data) or data[pe_offset:pe_offset + 4] != b"PE\0\0":
-                  raise SystemExit(f"{path} has an invalid PE header")
-              data[pe_offset + 8:pe_offset + 12] = b"\0" * 4
-              optional_start = pe_offset + 24
-              optional_size = struct.unpack_from("<H", data, pe_offset + 20)[0]
-              if optional_size < 68 or optional_start + optional_size > len(data):
-                  raise SystemExit(f"{path} has a truncated PE optional header")
-              checksum_offset = optional_start + 64
-              data[checksum_offset:checksum_offset + 4] = b"\0" * 4
-              return data
-
-          print("same" if normalized_pe(sys.argv[1]) == normalized_pe(sys.argv[2]) else "different")
-          PY
-          )"
-
-          if [[ "$comparison" == "same" ]]; then
-            echo "The generated executable is unchanged; skipping release."
-            echo "changed=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "The generated executable changed; publishing a new beta."
-            echo "changed=true" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Upload beta artifact
+      - name: Upload build artifact
         uses: actions/upload-artifact@v7
         with:
-          name: doaxvv-fix-beta
-          path: doaxvv-fix-${{ steps.version.outputs.tag }}.zip
+          name: doaxvv-fix-${{ steps.package-tag.outputs.tag }}
+          path: doaxvv-fix-${{ steps.package-tag.outputs.tag }}.zip
           if-no-files-found: error
 
   release:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.build.outputs.binary_changed == 'true'
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
     needs: build
     runs-on: ubuntu-24.04
     permissions:
@@ -114,19 +72,30 @@ jobs:
     steps:
       - uses: actions/download-artifact@v8
         with:
-          name: doaxvv-fix-beta
+          name: doaxvv-fix-${{ needs.build.outputs.package_tag }}
 
-      - name: Update beta prerelease
+      - name: Create versioned release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          BETA_TAG: ${{ needs.build.outputs.tag }}
-          BETA_VERSION: ${{ needs.build.outputs.version }}
+          RELEASE_TAG: ${{ needs.build.outputs.package_tag }}
         run: |
-          gh api --method PATCH "repos/$GH_REPO/git/refs/tags/$BETA_TAG" \
-            -f "sha=$GITHUB_SHA" -F "force=true" > /dev/null
-          gh release upload "$BETA_TAG" "doaxvv-fix-$BETA_TAG.zip" --clobber
-          gh release edit "$BETA_TAG" \
-            --title "Release beta $BETA_VERSION" \
-            --prerelease \
-            --notes "Experimental Sikarugir launcher fix. See README.md in the download for setup and limitations."
+          case "$RELEASE_TAG" in
+            beta-*)
+              release_title="Release beta ${RELEASE_TAG#beta-}"
+              prerelease_args=(--prerelease)
+              ;;
+            release-*)
+              release_title="Release ${RELEASE_TAG#release-}"
+              prerelease_args=()
+              ;;
+            *)
+              echo "Unsupported release tag: $RELEASE_TAG" >&2
+              exit 1
+              ;;
+          esac
+          gh release create "$RELEASE_TAG" "doaxvv-fix-$RELEASE_TAG.zip" \
+            --verify-tag \
+            --title "$release_title" \
+            --notes "Experimental Sikarugir launcher fix. See README.md in the download for setup and limitations." \
+            "${prerelease_args[@]}"
