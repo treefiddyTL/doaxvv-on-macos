@@ -47,6 +47,7 @@ jobs:
         run: |
           mkdir -p "doaxvv-fix-$BETA_TAG/build" "doaxvv-fix-$BETA_TAG/src"
           cp build/doaxvv-fix.exe "doaxvv-fix-$BETA_TAG/build/"
+          printf 'address=\n' > "doaxvv-fix-$BETA_TAG/build/config.ini"
           cp src/doaxvv-fix.c "doaxvv-fix-$BETA_TAG/src/"
           cp README.md Makefile setup.sh uninstall.sh launch.bat "doaxvv-fix-$BETA_TAG/"
           zip -qr "doaxvv-fix-$BETA_TAG.zip" "doaxvv-fix-$BETA_TAG"

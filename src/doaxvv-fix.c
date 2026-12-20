@@ -100,17 +100,18 @@ static int read_config_directory(const wchar_t *path, wchar_t *directory)
             *--end = L'\0';
             p++;
         }
-        if (found || !*p || wcslen(p) >= PATH_CAPACITY) { invalid = 1; break; }
+        if (!*p) continue;
+        if (found || wcslen(p) >= PATH_CAPACITY) { invalid = 1; break; }
         wcscpy(directory, p);
         found = 1;
     }
     if (ferror(file)) invalid = 1;
     fclose(file);
-    if (invalid || !found) {
+    if (invalid) {
         log_message(stderr, "config.ini must contain one valid address entry.\n");
         return -1;
     }
-    return 1;
+    return found ? 1 : 0;
 }
 
 static int resolve_game(wchar_t *game)
@@ -157,7 +158,7 @@ static int resolve_game(wchar_t *game)
         return 1;
     }
     if (result == 1) log_message(stderr, "The config.ini game location is invalid.\n");
-    if (result == 0) log_message(stderr, "No game location found; add address=\"C:/path/to/game\" to config.ini beside the fix.\n");
+    log_message(stderr, "installation path for wrapper/app not found, see config.ini\n");
     return 0;
 }
 

@@ -14,6 +14,7 @@ wine_dll="$wrapper/Contents/SharedSupport/wine/lib/wine/x86_64-windows/mfplat.dl
 plist="$wrapper/Contents/Info.plist"
 destination="$prefix/drive_c/DOAXVVFix"
 old_path_file="$destination/original-program-path.txt"
+config_file="$destination/config.ini"
 plistbuddy=/usr/libexec/PlistBuddy
 
 for file in "$plist" "$game/DOAX_VV.exe" "$project/build/doaxvv-fix.exe" "$project/launch.bat"; do
@@ -26,6 +27,14 @@ if [ ! -d "$prefix/drive_c" ]; then
     echo "This wrapper has no expected Wine prefix." >&2
     exit 1
 fi
+drive_c="$(cd "$prefix/drive_c" && pwd -P)"
+case "$game" in
+    "$drive_c"/*) config_address="C:/${game#"$drive_c"/}" ;;
+    *) config_address="Z:$game" ;;
+esac
+case "$config_address" in
+    *'"'*) echo "The game path cannot be represented in config.ini." >&2; exit 1 ;;
+esac
 audio_available=true
 if [ ! -f "$wine_dll" ] || [ ! -r "$wine_dll" ]; then
     audio_available=false
@@ -59,6 +68,18 @@ for file in doaxvv-fix.exe launch.bat; do
         exit 1
     fi
 done
+write_config=true
+if [ -e "$config_file" ] || [ -L "$config_file" ]; then
+    if [ -L "$config_file" ] || [ ! -f "$config_file" ]; then
+        echo "A non-regular config.ini already exists in $destination; refusing to replace it." >&2
+        exit 1
+    fi
+    config_contents="$(tr -d '[:space:]' < "$config_file")"
+    case "$config_contents" in
+        ""|"address="|'address=""') ;;
+        *) write_config=false ;;
+    esac
+fi
 
 current_path="$("$plistbuddy" -c 'Print ":Program Name and Path"' "$plist")"
 if [ "$current_path" = "/DOAXVVFix/launch.bat" ] && [ ! -f "$old_path_file" ]; then
@@ -84,6 +105,9 @@ if [ ! -e "$destination/doaxvv-fix.exe" ]; then
 fi
 if [ ! -e "$destination/launch.bat" ]; then
     cp -n "$project/launch.bat" "$destination/launch.bat"
+fi
+if [ "$write_config" = true ]; then
+    printf 'address="%s"\n' "$config_address" > "$config_file"
 fi
 if [ "$audio_available" = false ]; then
     printf '[%s] %s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "WARNING: Wine's 64-bit mfplat.dll was not found or accessible. No DLL was copied; audio may not work. The memory workaround can still run." | tee -a "$destination/last-run.log"

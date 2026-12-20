@@ -100,6 +100,13 @@ int wmain(int argc, wchar_t **argv)
     CHECK(!resolve_game(resolved));
     CHECK(DeleteFileW(config));
     CHECK(!resolve_game(resolved));
+    FILE *blank = _wfopen(config, L"w, ccs=UTF-8");
+    CHECK(blank != NULL);
+    CHECK(fwprintf(blank, L"address=\n") > 0);
+    CHECK(fclose(blank) == 0);
+    CHECK(read_config_directory(config, config_dir) == 0);
+    CHECK(!resolve_game(resolved));
+    CHECK(DeleteFileW(config));
     result = 0;
     puts("Game path priority, fallback, and process matching checks passed.");
 

@@ -62,6 +62,6 @@ if [ "$current_path" = "/DOAXVVFix/launch.bat" ]; then
     rm -- "$old_path_file"
 fi
 if ! rmdir "$destination"; then
-    echo "WARNING: Could not remove $destination; review any remaining files and permissions." >&2
+    echo "WARNING: Could not remove $destination; config.ini and other remaining files are preserved for review." >&2
 fi
 echo "Launcher uninstalled. The game-specific Wine audio override was left unchanged."
